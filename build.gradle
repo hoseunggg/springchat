@@ -1,0 +1,66 @@
+plugins {
+	id 'java'
+	id 'org.springframework.boot' version '4.2.0'
+	id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.personal'
+version = '0.0.1-SNAPSHOT'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(17)
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	implementation 'org.springframework.boot:spring-boot-starter-validation'
+	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+	implementation 'org.springframework.boot:spring-boot-starter-security'
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+	runtimeOnly 'com.h2database:h2'
+	runtimeOnly 'org.springframework.boot:spring-boot-h2console'
+	compileOnly 'org.projectlombok:lombok'
+	annotationProcessor 'org.projectlombok:lombok'
+	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+	testCompileOnly 'org.projectlombok:lombok'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	testAnnotationProcessor 'org.projectlombok:lombok'
+}
+
+def frontend = layout.projectDirectory.dir('frontend')
+def frontendDist = frontend.dir('dist')
+def npm = System.getProperty('os.name').startsWith('Windows') ? ['cmd', '/c', 'npm'] : ['npm']
+
+def installFrontend = tasks.register('installFrontend', Exec) {
+	workingDir frontend.asFile
+	commandLine npm + ['ci', '--include=dev', '--no-audit', '--no-fund']
+	inputs.files(frontend.file('package.json'), frontend.file('package-lock.json'))
+	outputs.dir(frontend.dir('node_modules'))
+}
+
+def buildFrontend = tasks.register('buildFrontend', Exec) {
+	dependsOn installFrontend
+	workingDir frontend.asFile
+	commandLine npm + ['run', 'build']
+	inputs.files(fileTree(frontend.asFile) {
+		include 'package.json', 'package-lock.json', 'index.html', 'vite.config.*', 'src/**', 'public/**'
+	})
+	outputs.dir(frontendDist)
+}
+
+tasks.named('processResources') {
+	dependsOn buildFrontend
+	from(frontendDist) {
+		into 'static'
+	}
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+}
