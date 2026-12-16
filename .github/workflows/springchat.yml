@@ -32,3 +32,39 @@ jobs:
         with:
           name: springchat-jar
           path: build/libs/springchat-0.0.1-SNAPSHOT.jar
+  deploy:
+    needs: build
+    if: vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: springchat-dev-deploy
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: springchat-jar
+
+      - name: AWS에 JAR 배포하고 실행 확인
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/springchat-key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/springchat-known-hosts"
+
+          ssh -T -i "$RUNNER_TEMP/springchat-key" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$RUNNER_TEMP/springchat-known-hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            'cat > /opt/springchat/springchat.jar.new &&
+             mv /opt/springchat/springchat.jar.new /opt/springchat/springchat.jar &&
+             sudo -n /usr/bin/systemctl restart springchat &&
+             curl -fsS --retry 20 --retry-connrefused --retry-delay 1 \
+               -o /dev/null http://127.0.0.1:8080/' \
+            < springchat-0.0.1-SNAPSHOT.jar
